@@ -1,1 +1,93 @@
+const SPREADSHEET_ID = "1yyqpaZsRocvBLDR4I6xynxp7lT7NygBgl79BI_moc3A";
 
+/** 統一輸出工具 */
+function outJson(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+function outText(text) {
+  return ContentService.createTextOutput(String(text));
+}
+
+/** Web App 入口（GET） */
+function doGet(e) {
+  // 允許在編輯器直接執行（e 可能是 undefined）
+  const t = (e && e.parameter) ? e.parameter : {};
+
+  // 開啟試算表與工作表
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheets = ss.getSheets();
+
+  // 若你有固定表名，建議改用 getSheetByName，以下維持原本 index 取法：
+  const logSheet = sheets[0]; // 記錄
+  const listSheet = sheets[1]; // 名單
+
+  switch (t.type) {
+    case "call": {
+      // 參數檢核
+      const name = t.name;
+      const time = t.time;
+      const remain = t.remain || "";
+      if (!name || !time) return outText("missing params: name/time");
+
+      logSheet.appendRow([name, time, remain]);
+      return outText(true);
+    }
+
+    case "list": {
+      const lastRow = listSheet.getLastRow();
+      const lastCol = listSheet.getLastColumn();
+      if (lastRow <= 1 || lastCol === 0) return outJson([]);
+
+      const values = listSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+      const data = values
+        .filter(row => row[0] !== "")
+        .map(row => ({ name: row[0], left: row[2] }));
+      return outJson(data);
+    }
+
+    case "search": {
+      const name = t.name;
+      if (!name) return outText("missing param: name");
+
+      const data = logSheet.getDataRange().getValues();
+      if (data.length <= 1) return outJson([]);
+
+      // 你原本用 header 自動定位；若欄序固定更穩定，直接用索引 0/1/2
+      const [, ...rows] = data;
+      const NAME_COL = 0;
+      const TIME_COL = 1;
+      const LEFT_COL = 2;
+
+      const result = rows
+        .filter(r => r[NAME_COL] === name)
+        .map(r => ({ time: r[TIME_COL], left: r[LEFT_COL] }));
+
+      return outJson(result);
+    }
+
+    case "new": {
+      const name = t.name;
+      if (!name) return outText("missing param: name");
+
+      const f = listSheet.getLastRow() + 1;
+      listSheet.appendRow([
+        name,
+        `=COUNTIF('紀錄'!A:A,A${f})`,
+        `=D${f}-B${f}`
+      ]);
+      return outText(true);
+    }
+
+    default:
+      // 沒帶 type 或未知 type
+      return outText("請帶上 ?type=call|list|search|new");
+  }
+}
+
+/**（可選）支援 POST，同樣走 doGet 的邏輯 */
+function doPost(e) {
+  // 若需要支援表單/JSON，可在這裡擴充；此處轉給 doGet 同一路徑
+  return doGet(e);
+}
